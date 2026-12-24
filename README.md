@@ -199,6 +199,34 @@ pages on 2026-12-24. The plug-in point is `load_prices()` in `data.py`.
 
 Given ten nulls, none of these is worth buying for this project as it stands.
 
+## Future work
+
+The project is closed with ten nulls; these are what would reopen it, not a
+plan.
+
+1. **Survivorship-free rerun** (owner decision: Norgate Platinum, $630/yr).
+   Why: every Sharpe here is biased upward by a survivors-only universe. How:
+   a Norgate branch in `data.load_prices()` and point-in-time membership in
+   `universe.py`, then rerun scripts 03, 05, 07. Done when: the findings table
+   has a survivorship-free column.
+2. **Hurst where the estimator can resolve it.** The 500-day DFA noise floor
+   (0.062) exceeds the cross-sectional dispersion (~0.027). How: intraday bars
+   (n in the tens of thousands) through `rolling_factor`, noise floor from
+   script 12 at that n. Needs more than yfinance's 730 days of 1h bars. Done
+   when: test-retest rank correlation across disjoint windows is reported and
+   is either above ~0.3 or the idea is dropped.
+3. **Count the trials honestly.** Script 14 deflates for eight committed
+   series; lookback and quantile variants that never wrote a series are not
+   counted. How: have each backtest script append (script, params, Sharpe) to
+   a `results/trials.csv` and feed its length and dispersion to
+   `significance()`.
+4. **Net-of-cost series.** The committed `*returns*.csv` are gross, so script
+   14 is an upper bound. How: also save `net_returns(10)` from scripts 03-09.
+5. **Pin the universe.** `universe.py` scrapes constituents live; commit a
+   dated snapshot so a clean checkout reproduces the cache key.
+6. Never built from `IDEAS.md`: S3 (Lo-filtered trend universe), S5 (sector
+   Hurst rotation), S6 (Carr-Madan pricer).
+
 ## Caveats
 
 - **Survivorship bias.** yfinance gives you currently-listed tickers only.
