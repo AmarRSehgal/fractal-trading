@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
+from scipy import stats
 
 
 @dataclass
@@ -38,15 +39,9 @@ class BacktestResult:
         4 * cost_bps_per_side, not 2.
         """
         r = self.portfolio_returns.copy()
-        notional = self.per_rebal_traded_notional
-        if not notional:
-            # legacy results carrying only the ratio; recover the notional
-            notional = [t * 2 * 2 for t in self.per_rebal_turnover]
-        if not notional:
-            return r
         # notional[0] is the trade at the SECOND rebalance; inception is free.
         cost = pd.Series(0.0, index=r.index)
-        for i, nt in enumerate(notional):
+        for i, nt in enumerate(self.per_rebal_traded_notional):
             if i + 1 < len(cost):
                 cost.iloc[i + 1] = nt * cost_bps_per_side / 10_000
         return r - cost
@@ -81,32 +76,12 @@ class BacktestResult:
         alpha: float = 0.05,
         seed: int = 0,
     ) -> tuple[float, float, float]:
-        """Bootstrap (low, point, high) confidence interval for annualized
-        Sharpe of the monthly L/S returns. Uses i.i.d. resampling with
-        replacement (assumes no serial dependence in the monthly L/S; usually
-        an OK approximation for monthly rebalanced long-short portfolios).
-        """
-        r = (
-            self.net_returns(cost_bps_per_side).dropna().values
-            if cost_bps_per_side
-            else self.portfolio_returns.dropna().values
-        )
-        if len(r) < 12:
-            return (np.nan, np.nan, np.nan)
-        rng = np.random.default_rng(seed)
-        n = len(r)
-        sharpes = np.empty(n_boot)
-        for b in range(n_boot):
-            idx = rng.integers(0, n, size=n)
-            sample = r[idx]
-            if sample.std() == 0:
-                sharpes[b] = np.nan
-            else:
-                sharpes[b] = sample.mean() * 12 / (sample.std() * np.sqrt(12))
-        sharpes = sharpes[np.isfinite(sharpes)]
-        lo, hi = np.quantile(sharpes, [alpha / 2, 1 - alpha / 2])
-        point = r.mean() * 12 / (r.std() * np.sqrt(12)) if r.std() > 0 else np.nan
-        return (float(lo), float(point), float(hi))
+        """(low, point, high) i.i.d.-bootstrap CI for the annualized Sharpe of
+        the monthly L/S returns. Admissible only without serial dependence; see
+        sharpe_ci(expected_block=...) otherwise."""
+        ci = sharpe_ci(self.net_returns(cost_bps_per_side).values, 12.0,
+                       n_boot, alpha, seed)
+        return (ci["lo"], ci["point"], ci["hi"])
 
     def report(
         self,
@@ -367,4 +342,33 @@ def paired_sharpe_diff_ci(
         "lo": float(lo), "point": float(_sh(a) - _sh(b)), "hi": float(hi),
         "p_gt_0": float((out > 0).mean()), "n": n,
         "expected_block": float(expected_block),
+    }
+
+
+def significance(returns, n_trials: int, trial_sharpe_std: float,
+                 periods_per_year: float = 12.0) -> dict:
+    """t-stat and deflated Sharpe ratio (Bailey & Lopez de Prado 2014).
+
+    n_trials is how many strategy variants were tried in total and
+    trial_sharpe_std the dispersion of their per-period Sharpes. `dsr` is the
+    probability the true Sharpe exceeds the best one expected from n_trials
+    zero-skill tries, allowing for skew and fat tails; `psr` is the same
+    against zero, i.e. with no correction.
+    """
+    r = np.asarray(returns, dtype=float)
+    r = r[np.isfinite(r)]
+    n = len(r)
+    sr = r.mean() / r.std(ddof=1)
+    se = np.sqrt((1 - stats.skew(r) * sr + (stats.kurtosis(r, fisher=False) - 1) / 4 * sr**2)
+                 / (n - 1))
+    gamma = 0.5772156649
+    sr0 = trial_sharpe_std * ((1 - gamma) * stats.norm.ppf(1 - 1 / n_trials)
+                              + gamma * stats.norm.ppf(1 - 1 / (n_trials * np.e)))
+    return {
+        "n": n,
+        "sharpe": float(sr * np.sqrt(periods_per_year)),
+        "t_stat": float(sr * np.sqrt(n)),
+        "psr": float(stats.norm.cdf(sr / se)),
+        "expected_max_sharpe": float(sr0 * np.sqrt(periods_per_year)),
+        "dsr": float(stats.norm.cdf((sr - sr0) / se)),
     }

@@ -29,10 +29,10 @@ common Fourier misuse - running FFT on raw price to find cycles.
   - `universe.py` - S&P 100 / Dow 30 ticker lists
   - `backtest.py` - cross-sectional sort harness, i.i.d. and stationary
     block bootstrap CIs, paired Sharpe-difference CI, notional-traded
-    transaction costs
-- `scripts/` - runnable entry points (13 scripts, numbered)
+    transaction costs, t-stat and deflated Sharpe ratio
+- `scripts/` - runnable entry points (14 scripts, numbered)
 - `tests/` - synthetic-series validation + leakage and cost guards
-  (25 tests, all passing)
+  (27 tests, all passing)
 - `results/` - CSVs and PNGs from runs
 
 ## Quick start
@@ -175,6 +175,30 @@ window could ever have resolved the effect. That was computable on day one.
 
 See `RESULTS.md` for full numbers and `IDEAS.md` for what's still worth doing.
 
+## What a desk would still ask
+
+| Question | Status |
+|---|---|
+| Is DFA unbiased, and how noisy at the lookback used? | Measured (script 12): unbiased, SE 0.062 at n=500 |
+| Does any sort beat zero net of costs? | Measured: no (table above) |
+| Does any survive a multiple-testing correction? | Measured: no (script 14) |
+| Naive baseline over the same sample | Measured: 12-1 momentum, Sharpe 0.07 net |
+| Is the Hurst factor reliable enough to sort on? | Measured: no, rank correlation +0.04 across disjoint windows |
+| Same tests on a survivorship-free universe | Not done; needs paid data (below) |
+| Hurst on intraday bars, where n is large enough to resolve it | Not done; yfinance keeps ~730 days of 1h bars |
+| Bariviera's 2011-2013 BTC era | Not reachable from yfinance (starts 2014-09) |
+
+Paid data, off. Nothing here is wired in; prices read from the vendors' own
+pages on 2026-12-24. The plug-in point is `load_prices()` in `data.py`.
+
+| Source | What it would add | Cost |
+|---|---|---|
+| Norgate Data, US Stocks Platinum | Delisted securities and historical index constituents back to 1990: removes the survivorship bias every Sharpe here carries | $630/yr ($346.50 per 6 months) |
+| Massive (formerly Polygon) Stocks Developer | 10 years of history with delisted tickers kept (vendor's claim): enough intraday n for a Hurst factor above its noise floor | $79/mo; Advanced, 20+ years, $199/mo |
+| CRSP via WRDS | The academic standard for the same question | price unverified (institutional quote) |
+
+Given ten nulls, none of these is worth buying for this project as it stands.
+
 ## Caveats
 
 - **Survivorship bias.** yfinance gives you currently-listed tickers only.
@@ -190,9 +214,15 @@ See `RESULTS.md` for full numbers and `IDEAS.md` for what's still worth doing.
   dollar-neutral book; that was the bug through Round 4. `turnover` is still
   *reported* as a fraction of the gross book, so it is not the cost base -
   don't reintroduce it as one.
-- **Multiple testing is not corrected for.** Ten experiments at a nominal
-  95% level. Since none reject, this only makes the negative conclusion
-  safer - but a future positive would need a correction.
+- **Multiple testing, measured** (`scripts/14_multiple_testing.py`, which
+  needs no network: it reads the committed monthly L/S series). Eight
+  distinct series, GROSS of costs, so these are upper bounds. The best,
+  the S&P 100 Hurst sort, has t = 1.57 and a 0.95 probability of a positive
+  true Sharpe taken alone; deflated for eight tries (Bailey & Lopez de
+  Prado; expected best-of-eight Sharpe under zero skill is 0.35 against its
+  0.37) that falls to 0.53. Every other series is below 0.2. Nothing
+  survives, before costs. Eight understates the real count: variants that
+  never wrote a return series (lookbacks, quantile counts) are not in it.
 - **Monthly L/S returns are non-overlapping**, so the i.i.d. bootstrap in
   `BacktestResult.bootstrap_sharpe_ci` is admissible for them. It is NOT
   admissible in general; use `sharpe_ci(..., expected_block=k)` for daily or

@@ -15,7 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import numpy as np
 import pandas as pd
 
-from fractal_trading.backtest import BacktestResult, cross_sectional_sort_backtest
+from fractal_trading.backtest import (BacktestResult, cross_sectional_sort_backtest,
+                                      significance)
 
 
 def _flipping_panel(n_days=800, n_tickers=20, seed=0):
@@ -80,20 +81,20 @@ def test_turnover_ratio_is_still_reported_as_fraction_of_gross():
     assert np.allclose(ratio, res.per_rebal_turnover)
 
 
-def test_legacy_result_without_notional_still_charges_correctly():
-    """Back-compat path: a result carrying only per_rebal_turnover must
-    reconstruct the notional (ratio * 2 * gross), not re-introduce the bug."""
-    res = BacktestResult(
-        portfolio_returns=pd.Series([0.0, 0.0],
-                                    index=pd.bdate_range("2020-01-31", periods=2)),
-        long_returns=pd.Series(dtype=float), short_returns=pd.Series(dtype=float),
-        holdings=pd.DataFrame(), turnover=1.0, per_rebal_turnover=[1.0],
-    )
-    assert np.isclose(res.net_returns(10.0).iloc[1], -4.0 * 10 / 10_000)
-
-
 def test_zero_cost_is_a_no_op():
     factor, prices = _flipping_panel()
     res = cross_sectional_sort_backtest(factor, prices, n_quantiles=5,
                                         min_names_per_leg=4)
     pd.testing.assert_series_equal(res.net_returns(0.0), res.portfolio_returns)
+
+
+def test_deflated_sharpe_penalises_the_number_of_variants_tried():
+    """A t = 2.2 series is 'significant' on its own and unremarkable as the
+    best of 20 tries."""
+    r = np.random.default_rng(0).normal(0.0, 0.03, 240)
+    r += 2.2 * r.std(ddof=1) / np.sqrt(len(r)) - r.mean()
+    one = significance(r, n_trials=2, trial_sharpe_std=1e-9)
+    many = significance(r, n_trials=20, trial_sharpe_std=0.1)
+    assert np.isclose(one["t_stat"], 2.2) and np.isclose(one["psr"], one["dsr"])
+    assert one["psr"] > 0.975
+    assert many["dsr"] < 0.8 and many["expected_max_sharpe"] > 0.5
