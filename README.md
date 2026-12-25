@@ -29,10 +29,12 @@ common Fourier misuse - running FFT on raw price to find cycles.
   - `universe.py` - S&P 100 / Dow 30 ticker lists
   - `backtest.py` - cross-sectional sort harness, i.i.d. and stationary
     block bootstrap CIs, paired Sharpe-difference CI, notional-traded
-    transaction costs, t-stat and deflated Sharpe ratio
-- `scripts/` - runnable entry points (14 scripts, numbered)
+    transaction costs, t-stat and deflated Sharpe ratio, walk-forward
+    variant selection, max-drawdown CI, equal-weight buy-and-hold on every
+    report
+- `scripts/` - runnable entry points (15 scripts, numbered)
 - `tests/` - synthetic-series validation + leakage and cost guards
-  (27 tests, all passing)
+  (33 tests, all passing)
 - `results/` - CSVs and PNGs from runs
 
 ## Quick start
@@ -111,6 +113,7 @@ undercharged transaction costs by exactly 2x (see RESULTS.md §I).
 | Intraday execution: VWAP vs uniform    | -0.17 bps  | t = -1.0       | Null    |
 | **Bariviera (2017) BTC replication**   | roll-H std 0.033 | noise floor 0.062 | **Null / era infeasible** |
 | Baseline: 12-1 momentum                | Sh  0.07   | [-0.35, 0.52]  | Null    |
+| Walk-forward Hurst sort, S&P 100 (n=156 OOS months) | Sh -0.60 | [-1.04, -0.05] | Negative; buy-and-hold 0.90 |
 
 The S&P 600 row is pinned at `--end 2026-04-20` (the cached 603-ticker
 sample); every other row runs through 2026-08-28.
@@ -156,6 +159,29 @@ Key findings:
    cost base was a gross-normalized turnover ratio rather than notional
    traded. Fixing it moved the GBM from +0.02 to -0.07 and the FFD factor
    from ~0.01 to -0.31. High-turnover strategies were the most flattered.
+
+10. **Walk-forward, out-of-sample in the parameter choice too**
+   (`scripts/15_walkforward.py`, 2026-12-25). Six variants (long high-H or
+   low-H, 3/5/10 quantiles); each test year trades the variant with the best
+   net Sharpe over the previous 60 months. 156 out-of-sample months,
+   2012-09 to 2026-08, cost per side = half-spread 2 + fee 1 + slippage (bps),
+   block-bootstrap 95% CIs:
+
+   | Cost/side | OOS Sharpe | 95% CI | t | Max drawdown | 95% CI | Best variant in hindsight |
+   |---:|---:|---|---:|---:|---|---:|
+   | 3 bps  | -0.51 | [-0.97, 0.05]  | -1.84 | -62% | [-81%, -24%] | 0.21 |
+   | 5 bps  | -0.54 | [-0.99, 0.02]  | -1.93 | -63% | [-81%, -24%] | 0.19 |
+   | 10 bps | -0.60 | [-1.04, -0.05] | -2.15 | -65% | [-83%, -27%] | 0.12 |
+   | 20 bps | -0.30 | [-0.92, 0.27]  | -1.09 | -49% | [-78%, -22%] | -0.02 |
+   | 40 bps | -0.49 | [-1.11, 0.09]  | -1.75 | -59% | [-83%, -30%] | -0.29 |
+   | Equal-weight buy-and-hold, same months | 0.90 | [0.40, 1.50] | 3.25 | -23% | [-39%, -11%] | |
+
+   No edge at any cost, and no variant beats zero even picked in hindsight
+   once costs reach 20 bps. Trailing Sharpe on a noise factor picks last
+   window's lucky variant, which then reverts; the row is not monotone in
+   cost because the picks change with it. The one interval that excludes
+   zero is negative, is one of five correlated rows, and is not a signal to
+   trade the other way. The universe is still survivors-only.
 
 **Interpretation.** Nine directional + execution tests plus the baseline
 replication -- ten in total. **Zero** reject zero at 95%; the two that
@@ -217,14 +243,28 @@ plan.
    is either above ~0.3 or the idea is dropped.
 3. **Count the trials honestly.** Script 14 deflates for eight committed
    series; lookback and quantile variants that never wrote a series are not
-   counted. How: have each backtest script append (script, params, Sharpe) to
-   a `results/trials.csv` and feed its length and dispersion to
-   `significance()`.
+   counted, and neither are script 15's six. How: have each backtest script
+   append (script, params, Sharpe) to a `results/trials.csv` and feed its
+   length and dispersion to `significance()`.
 4. **Net-of-cost series.** The committed `*returns*.csv` are gross, so script
    14 is an upper bound. How: also save `net_returns(10)` from scripts 03-09.
 5. **Pin the universe.** `universe.py` scrapes constituents live; commit a
    dated snapshot so a clean checkout reproduces the cache key.
-6. Never built from `IDEAS.md`: S3 (Lo-filtered trend universe), S5 (sector
+6. **Walk-forward the other sorts.** Script 15 covers only the S&P 100 Hurst
+   sort, because `hurst_factor_sp100_rolling.csv` is the one committed factor
+   panel. How: have scripts 04, 05 and 08 save their factor panels to
+   `results/`, then take the panel name as a script 15 argument. Done when:
+   the walk-forward table has a row per sort.
+7. **Measured spread instead of a parameter.** Script 15 charges a flat
+   half-spread of 2 bps. How: per-name quoted spread from tick data (Massive
+   row above; owner decision) into `net_returns` as a per-rebalance,
+   per-name charge. Done when: the cost table has a measured-spread row.
+8. **Purged walk-forward.** `walk_forward()` picks on the 60 months ending the
+   month before each test year; the factor's 500-day lookback overlaps both.
+   That cannot leak returns (the pick uses realized past returns only) but the
+   folds are not independent. How: an `embargo` argument that drops the last k
+   training months. Done when: the table is rerun with k=24 beside k=0.
+9. Never built from `IDEAS.md`: S3 (Lo-filtered trend universe), S5 (sector
    Hurst rotation), S6 (Carr-Madan pricer).
 
 ## Caveats

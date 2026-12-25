@@ -24,6 +24,8 @@ class BacktestResult:
     # sum(|w_t - w_{t-1}|) per rebalance: the actual notional traded, in units
     # of the $1-long/$1-short book that portfolio_returns is quoted against.
     per_rebal_traded_notional: list[float] = field(default_factory=list)
+    # Equal-weight long-only return of every name eligible that month.
+    benchmark_returns: pd.Series = field(default_factory=lambda: pd.Series(dtype=float))
 
     def net_returns(self, cost_bps_per_side: float) -> pd.Series:
         """Subtract transaction costs from the gross long-short return.
@@ -55,8 +57,7 @@ class BacktestResult:
         ann_ret = net.mean() * 12
         ann_vol = net.std() * np.sqrt(12)
         sharpe = ann_ret / ann_vol if ann_vol > 0 else np.nan
-        cum = (1 + net).cumprod()
-        dd = (cum / cum.cummax() - 1).min()
+        dd = max_drawdown(net)
         hit = (net > 0).mean()
         return {
             "ann_return": float(ann_ret),
@@ -117,6 +118,10 @@ class BacktestResult:
                 periods_per_year=12.0, n_boot=n_boot, seed=0, expected_block=3.0)
             lines.append(f"{'sharpe_ci_net_block':<20s} "
                          f"[{blk['lo']:.3f}, {blk['hi']:.3f}]  pt {blk['point']:.3f}")
+        b = self.benchmark_returns
+        if len(b):
+            lines.append(f"{'buy_and_hold_ew':<20s} sharpe {b.mean() / b.std() * np.sqrt(12):.3f}  "
+                         f"ann_return {b.mean() * 12:.4f}  max_drawdown {max_drawdown(b):.4f}")
         return "\n".join(lines)
 
 
@@ -140,7 +145,7 @@ def cross_sectional_sort_backtest(
     factor_m = factor.resample(rebal_freq).last()
     signal = factor_m.shift(1)
 
-    long_rets, short_rets, ls_rets = [], [], []
+    long_rets, short_rets, ls_rets, bench_rets = [], [], [], []
     holdings_list = []
     prev_h = pd.Series(0.0, index=common_cols)
     turnover_list = []
@@ -164,6 +169,7 @@ def cross_sectional_sort_backtest(
         long_rets.append((date, long_r))
         short_rets.append((date, short_r))
         ls_rets.append((date, long_r - short_r))
+        bench_rets.append((date, period_ret[row.index].mean()))
 
         h = pd.Series(0.0, index=common_cols)
         h.loc[longs] = 1.0 / len(longs)
@@ -195,7 +201,27 @@ def cross_sectional_sort_backtest(
         turnover=float(np.mean(turnover_list)) if turnover_list else np.nan,
         per_rebal_turnover=turnover_list,
         per_rebal_traded_notional=notional_list,
+        benchmark_returns=_to_series(bench_rets),
     )
+
+
+def walk_forward(variants: pd.DataFrame, train: int, test: int) -> tuple[pd.Series, list]:
+    """Out-of-sample returns from choosing among strategy variants.
+
+    variants is periods x variant returns. Each `test`-period block takes the
+    variant with the best Sharpe over the `train` periods before it and nothing
+    later. Returns the stitched out-of-sample series and the pick per block.
+    """
+    if variants.isna().any().any():
+        raise ValueError("variant returns contain NaN")
+    if len(variants) < train + test:
+        raise ValueError(f"{len(variants)} periods is too short for train={train} test={test}")
+    oos, picks = [], []
+    for start in range(train, len(variants), test):
+        fit = variants.iloc[start - train:start]
+        picks.append((fit.mean() / fit.std()).idxmax())
+        oos.append(variants[picks[-1]].iloc[start:start + test])
+    return pd.concat(oos), picks
 
 
 def rolling_factor(
@@ -296,6 +322,25 @@ def sharpe_ci(
         "lo": float(lo), "point": float(point), "hi": float(hi),
         "n": n, "expected_block": float(expected_block),
     }
+
+
+def max_drawdown(returns) -> float:
+    cum = np.cumprod(1 + np.asarray(returns, dtype=float))
+    return float((cum / np.maximum.accumulate(cum) - 1).min())
+
+
+def max_drawdown_ci(returns, n_boot: int = 5000, alpha: float = 0.05, seed: int = 0,
+                    expected_block: float = 3.0) -> dict:
+    """Stationary-bootstrap CI for max drawdown. Drawdown depends on the order
+    of returns, so the default resamples blocks rather than single periods."""
+    r = np.asarray(returns, dtype=float)
+    if len(r) < 12 or not np.isfinite(r).all():
+        raise ValueError("need at least 12 finite returns")
+    rng = np.random.default_rng(seed)
+    out = [max_drawdown(r[stationary_bootstrap_indices(len(r), expected_block, rng)])
+           for _ in range(n_boot)]
+    lo, hi = np.quantile(out, [alpha / 2, 1 - alpha / 2])
+    return {"lo": float(lo), "point": max_drawdown(r), "hi": float(hi), "n": len(r)}
 
 
 def paired_sharpe_diff_ci(
