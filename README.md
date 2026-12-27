@@ -259,12 +259,16 @@ plan.
    script 12 at that n. Needs more than yfinance's 730 days of 1h bars. Done
    when: test-retest rank correlation across disjoint windows is reported and
    is either above ~0.3 or the idea is dropped.
-3. **Ledger row for the VIX gate.** Script 10 does not call
-   `record_trial`; the gate's two rows in `results/trials.csv`
-   were entered by hand from `RESULTS.md` (causal gate: annual Sharpe 0.36,
-   n = 235). How: `record_trial("10", ...)` on `gate_causal` in script 10,
-   with the Sharpe unit made explicit (21-day periods, not months). Done
-   when: a script 10 rerun reproduces its row.
+3. **Ledger rows still entered by hand or missing.** Script 10 does not
+   call `record_trial`; the VIX gate's two rows in `results/trials.csv` were
+   entered from `RESULTS.md` (causal gate: annual Sharpe 0.36, n = 235
+   21-day periods). Script 15's two stitched walk-forward series (k=0,
+   k=24) are selections among recorded variants and are not rows, which
+   understates the count if they are read as strategies. How:
+   `record_trial("10", ...)` on `gate_causal`; `record_trial("15",
+   f"walk_forward train=.. embargo=..", oos)` at the headline cost; rerun
+   script 14 and restate the deflated table. Done when: no ledger row is
+   hand-entered and the README table matches the rerun.
 4. **Net-of-cost series.** The committed `*returns*.csv` are gross, so script
    14 is an upper bound. How: also save `net_returns(10)` from scripts 03-09.
 5. **Pin the universe.** `universe.py` scrapes constituents live; commit a
