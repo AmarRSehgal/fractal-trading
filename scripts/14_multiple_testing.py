@@ -1,7 +1,6 @@
 """t-stats and deflated Sharpe ratios for every committed L/S return series.
 
-Answers the README caveat "multiple testing is not corrected for". Reads
-results/*returns*.csv (monthly, GROSS of costs, so every number here is an
+Reads results/*returns*.csv (monthly, GROSS of costs, so every number here is an
 upper bound on the net one). The trial count and the dispersion of trial
 Sharpes come from the ledger results/trials.csv, which also holds variants
 that never wrote a series.

@@ -1,11 +1,8 @@
 """Transaction-cost accounting guards.
 
-The cost base is NOTIONAL TRADED, sum(|w_t - w_{t-1}|), which already counts
-both the sells and the buys. An earlier version charged
-`turnover * 2 * bps` where `turnover` had been normalized by the gross book
-(= 2 for a dollar-neutral long/short), so every net-of-cost Sharpe in the
-repo was flattered by a factor-of-two cost discount. These tests pin the
-arithmetic against that regression.
+The cost base is notional traded, sum(|w_t - w_{t-1}|). Charging
+`turnover * 2 * bps`, with turnover normalized by the gross book, halves the
+cost of a dollar-neutral book; these tests pin the arithmetic against that.
 """
 import sys
 from pathlib import Path

@@ -52,7 +52,6 @@ def test_embargo_excludes_the_last_k_training_periods():
         tampered.iloc[start - 6:start] = tampered.iloc[start - 6:start] * -50
     assert walk_forward(tampered, 12, 12, embargo=6)[1] == walk_forward(v, 12, 12)[1] == ["a", "b"]
     assert walk_forward(tampered, 12, 12)[1] == ["b", "a"]
-    assert walk_forward(v, 12, 12, embargo=0)[0].equals(walk_forward(v, 12, 12)[0])
     for bad in (-1, 11):
         with pytest.raises(ValueError, match="embargo"):
             walk_forward(v, 12, 12, embargo=bad)

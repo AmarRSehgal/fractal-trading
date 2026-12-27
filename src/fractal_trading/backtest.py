@@ -29,17 +29,10 @@ class BacktestResult:
     benchmark_returns: pd.Series = field(default_factory=lambda: pd.Series(dtype=float))
 
     def net_returns(self, cost_bps_per_side: float) -> pd.Series:
-        """Subtract transaction costs from the gross long-short return.
+        """Gross return less cost_bps_per_side on notional traded, sum(|dw|).
 
-        cost_bps_per_side : one-way cost in bps, paid on every trade.
-
-        Cost is charged on NOTIONAL TRADED, i.e. sum(|w_t - w_{t-1}|), which
-        already counts both the sells and the buys. `turnover` is a reported
-        ratio (notional / 2 / gross book), NOT a cost base: multiplying it by
-        2 undercharges by a factor of `gross` (= 2 for a dollar-neutral L/S),
-        which is exactly the bug this replaced. A full replacement of a
-        $1-long/$1-short book trades ~4 units of notional and costs
-        4 * cost_bps_per_side, not 2.
+        `turnover` is notional / 2 / gross book and is not a cost base: on a
+        dollar-neutral book, turnover * 2 * bps charges half the true cost.
         """
         r = self.portfolio_returns.copy()
         # notional[0] is the trade at the SECOND rebalance; inception is free.
@@ -50,7 +43,6 @@ class BacktestResult:
         return r - cost
 
     def stats(self, cost_bps_per_side: float = 0.0) -> dict:
-        """Summary stats. Set cost_bps_per_side>0 to report net-of-cost."""
         r = self.portfolio_returns.dropna()
         net = self.net_returns(cost_bps_per_side).dropna() if cost_bps_per_side else r
         if len(net) < 2:
@@ -91,7 +83,6 @@ class BacktestResult:
         cost_bps_per_side: float = 10.0,
         n_boot: int = 2000,
     ) -> str:
-        """Pretty-printed report with gross and net stats plus bootstrap CI."""
         lines = [f"=== {title} ==="]
         gross = self.stats(cost_bps_per_side=0.0)
         net = self.stats(cost_bps_per_side=cost_bps_per_side)
@@ -243,14 +234,10 @@ def rolling_factor(
 
     for date in dates:
         end_loc = rets.index.get_loc(date)
-        start_loc = end_loc - lookback_days
-        if start_loc < 0:
-            continue
-        window = rets.iloc[start_loc:end_loc]
+        window = rets.iloc[end_loc - lookback_days:end_loc]
         for ticker in prices.columns:
             series = window[ticker].dropna().values
             if len(series) < lookback_days * 0.8:
-                out.loc[date, ticker] = np.nan
                 continue
             try:
                 out.loc[date, ticker] = factor_fn(series)
@@ -259,17 +246,9 @@ def rolling_factor(
     return out.astype(float)
 
 
-# --- Bootstrap utilities -------------------------------------------------
-#
-# The i.i.d. bootstrap in BacktestResult.bootstrap_sharpe_ci assumes the
-# return series has no serial dependence. That is defensible for the
-# monthly, non-overlapping long-short series produced by
-# cross_sectional_sort_backtest, but it is NOT safe in general -- notably
-# for daily series or for any series built from OVERLAPPING forward-return
-# windows, where the i.i.d. bootstrap understates CI width and makes a null
-# look more precise than the data support. Use the stationary block
-# bootstrap (Politis & Romano 1994) whenever dependence is possible; it
-# resamples geometric-length blocks and so preserves short-range dependence.
+# The i.i.d. bootstrap understates CI width for serially dependent returns
+# (daily series, overlapping forward-return windows). Use expected_block > 1,
+# the stationary block bootstrap (Politis & Romano 1994), for those.
 
 
 def stationary_bootstrap_indices(
@@ -358,14 +337,11 @@ def paired_sharpe_diff_ci(
     seed: int = 0,
     expected_block: float = 1.0,
 ) -> dict:
-    """Bootstrap CI for Sharpe(a) - Sharpe(b) on PAIRED observations.
+    """Bootstrap CI for Sharpe(a) - Sharpe(b) on time-aligned series.
 
-    a and b must be the same length and aligned in time (e.g. a gated
-    strategy vs buy-and-hold over the same periods). Resampling the same
-    index set for both preserves their contemporaneous correlation, which
-    an unpaired bootstrap would destroy -- and since the two series here
-    are highly correlated, the paired CI is much tighter and is the
-    correct one for the "does the gate beat buy-and-hold" question.
+    Both are resampled with the same indices, which keeps their
+    contemporaneous correlation; an unpaired bootstrap would discard it and
+    overstate the interval for a strategy against its own benchmark.
     """
     a = np.asarray(a, dtype=float)
     b = np.asarray(b, dtype=float)
