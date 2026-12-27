@@ -4,12 +4,16 @@ Six variants (long high-H or long low-H, 3/5/10 quantiles). Each test year
 trades the variant with the best net Sharpe over the preceding training
 window, so the stitched series is out-of-sample in the parameter choice too.
 Cost per side is half-spread + fee + slippage; the table varies slippage.
+Each cost is run twice: picking on the full training window, and with the
+last --embargo months dropped (the 500-day factor lookback is ~24 months,
+so an unembargoed pick and the test year share factor inputs).
 
 Usage:
     python3 scripts/15_walkforward.py
 """
 import argparse
 import sys
+from itertools import product
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -28,6 +32,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--end", default="2026-08-31")
 parser.add_argument("--train", type=int, default=60)
 parser.add_argument("--test", type=int, default=12)
+parser.add_argument("--embargo", type=int, default=24)
 parser.add_argument("--half_spread_bps", type=float, default=2.0)
 parser.add_argument("--fee_bps", type=float, default=1.0)
 parser.add_argument("--slippage_bps", type=float, default=7.0)
@@ -70,21 +75,21 @@ def write(df: pd.DataFrame, name: str):
 
 
 rows = {}
-for slippage in sorted({*SLIPPAGE_BPS, args.slippage_bps}):
+for slippage, embargo in product(sorted({*SLIPPAGE_BPS, args.slippage_bps}), (0, args.embargo)):
     cost = args.half_spread_bps + args.fee_bps + slippage
     variants = pd.DataFrame({k: v.net_returns(cost) for k, v in runs.items()})
-    oos, picks = walk_forward(variants, args.train, args.test)
+    oos, picks = walk_forward(variants, args.train, args.test, embargo)
     hindsight = (variants.loc[oos.index].mean() / variants.loc[oos.index].std()).max()
-    rows[cost] = {**summarize(oos), "best_variant_in_hindsight": hindsight * np.sqrt(12)}
-    if slippage == args.slippage_bps:
+    rows[cost, embargo] = {**summarize(oos), "best_variant_in_hindsight": hindsight * np.sqrt(12)}
+    if slippage == args.slippage_bps and embargo == 0:
         bench = runs["highH_q5"].benchmark_returns.loc[oos.index]
         pick = pd.Series(np.repeat(picks, args.test)[:len(oos)], index=oos.index)
         write(pd.DataFrame({"return": oos, "pick": pick, "buy_and_hold_ew": bench}),
               "walkforward_oos_sp100.csv")
         print(f"picks at {cost:.0f}bps/side: {pick.groupby(pick).size().to_dict()} (months)")
 
-table = pd.DataFrame(rows).T.rename_axis("cost_bps_per_side")
-table.loc["buy_and_hold_ew"] = summarize(bench)
+rows["buy_and_hold_ew", 0] = summarize(bench)
+table = pd.DataFrame(rows).T.rename_axis(["cost_bps_per_side", "embargo_months"])
 write(table, "walkforward_cost_sensitivity.csv")
 print(f"out-of-sample {oos.index[0].date()}..{oos.index[-1].date()}, "
       f"train {args.train}m, test {args.test}m, {len(runs)} variants")

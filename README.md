@@ -176,6 +176,24 @@ Key findings:
    | 40 bps | -0.49 | [-1.11, 0.09]  | -1.75 | -59% | [-83%, -30%] | -0.29 |
    | Equal-weight buy-and-hold, same months | 0.90 | [0.40, 1.50] | 3.25 | -23% | [-39%, -11%] | |
 
+   Embargoed pick (`walk_forward(..., embargo=24)`): the last 24 training
+   months are dropped, so the pick uses months t-60..t-25 and shares no
+   500-day factor input with the test year. Same 156 months:
+
+   | Cost/side | OOS Sharpe, k=0 | OOS Sharpe, k=24 | 95% CI, k=24 | t, k=24 | Max drawdown, k=24 |
+   |---:|---:|---:|---|---:|---:|
+   | 3 bps  | -0.51 | 0.31  | [-0.24, 0.83] | 1.12  | -25% |
+   | 5 bps  | -0.54 | 0.29  | [-0.26, 0.80] | 1.02  | -25% |
+   | 10 bps | -0.60 | 0.22  | [-0.33, 0.73] | 0.79  | -25% |
+   | 20 bps | -0.30 | -0.07 | [-0.64, 0.50] | -0.26 | -34% |
+   | 40 bps | -0.49 | -0.31 | [-0.88, 0.25] | -1.12 | -46% |
+
+   Still no edge: every k=24 interval contains zero and the best t is 1.12
+   against buy-and-hold's 3.25. The sign flip at low cost says the k=0
+   losses came from chasing the most recent two years, not that the
+   embargoed pick has skill; k=24 also shortens the fit to 36 months, so
+   the two effects are not separated here (Future work 8).
+
    No edge at any cost, and no variant beats zero even picked in hindsight
    once costs reach 20 bps. Trailing Sharpe on a noise factor picks last
    window's lucky variant, which then reverts; the row is not monotone in
@@ -253,18 +271,24 @@ plan.
    dated snapshot so a clean checkout reproduces the cache key.
 6. **Walk-forward the other sorts.** Script 15 covers only the S&P 100 Hurst
    sort, because `hurst_factor_sp100_rolling.csv` is the one committed factor
-   panel. How: have scripts 04, 05 and 08 save their factor panels to
-   `results/`, then take the panel name as a script 15 argument. Done when:
-   the walk-forward table has a row per sort.
+   panel. Not done 2026-12-26: `.data_cache/` holds only the S&P 100 daily
+   panel, pinned to 2026-08-31, so scripts 04, 05 and 08 each need a fresh yfinance
+   download plus a rolling factor; their runtime was not measured. How:
+   have scripts 04, 05 and 08 save their factor panels to `results/`, then
+   take the panel name as a script 15 argument. Done when: the walk-forward
+   table has a row per sort.
 7. **Measured spread instead of a parameter.** Script 15 charges a flat
    half-spread of 2 bps. How: per-name quoted spread from tick data (Massive
    row above; owner decision) into `net_returns` as a per-rebalance,
    per-name charge. Done when: the cost table has a measured-spread row.
-8. **Purged walk-forward.** `walk_forward()` picks on the 60 months ending the
-   month before each test year; the factor's 500-day lookback overlaps both.
-   That cannot leak returns (the pick uses realized past returns only) but the
-   folds are not independent. How: an `embargo` argument that drops the last k
-   training months. Done when: the table is rerun with k=24 beside k=0.
+8. **Separate the embargo from the shorter fit.** The k=24 walk-forward
+   picks on 36 months where k=0 picks on 60, so its higher Sharpe (0.22 vs
+   -0.60 at 10 bps, CI [-0.33, 0.73]) may be window length, not purging.
+   How: `scripts/15_walkforward.py --train 84 --embargo 24` (60 effective
+   months; the OOS span shortens by 24 months, so rerun k=0 on the same
+   months), and k in {6, 12}. Each run is one more trial for
+   `results/trials.csv`. Done when: the table has train-length-matched rows
+   on a common OOS span.
 9. Never built from `IDEAS.md`: S3 (Lo-filtered trend universe), S5 (sector
    Hurst rotation), S6 (Carr-Madan pricer).
 

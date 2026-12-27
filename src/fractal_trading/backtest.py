@@ -206,20 +206,25 @@ def cross_sectional_sort_backtest(
     )
 
 
-def walk_forward(variants: pd.DataFrame, train: int, test: int) -> tuple[pd.Series, list]:
+def walk_forward(variants: pd.DataFrame, train: int, test: int,
+                 embargo: int = 0) -> tuple[pd.Series, list]:
     """Out-of-sample returns from choosing among strategy variants.
 
     variants is periods x variant returns. Each `test`-period block takes the
     variant with the best Sharpe over the `train` periods before it and nothing
-    later. Returns the stitched out-of-sample series and the pick per block.
+    later. `embargo` drops the last k training periods, for signals whose
+    lookback would otherwise span both windows. Returns the stitched
+    out-of-sample series and the pick per block.
     """
     if variants.isna().any().any():
         raise ValueError("variant returns contain NaN")
     if len(variants) < train + test:
         raise ValueError(f"{len(variants)} periods is too short for train={train} test={test}")
+    if not 0 <= embargo <= train - 2:
+        raise ValueError(f"embargo={embargo} leaves fewer than 2 of {train} training periods")
     oos, picks = [], []
     for start in range(train, len(variants), test):
-        fit = variants.iloc[start - train:start]
+        fit = variants.iloc[start - train:start - embargo]
         picks.append((fit.mean() / fit.std()).idxmax())
         oos.append(variants[picks[-1]].iloc[start:start + test])
     return pd.concat(oos), picks
