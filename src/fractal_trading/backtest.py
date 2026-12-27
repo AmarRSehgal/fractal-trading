@@ -7,6 +7,7 @@ and bootstrap confidence intervals.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -417,3 +418,36 @@ def significance(returns, n_trials: int, trial_sharpe_std: float,
         "expected_max_sharpe": float(sr0 * np.sqrt(periods_per_year)),
         "dsr": float(stats.norm.cdf((sr - sr0) / se)),
     }
+
+
+TRIALS = Path(__file__).resolve().parents[2] / "results" / "trials.csv"
+
+
+def record_trial(script: str, params: str, returns, path: Path = TRIALS) -> None:
+    """Upsert one tried variant into the trial ledger, keyed on (script, params).
+
+    A rerun replaces its own row, so the row count is the number of distinct
+    variants tried. `sharpe` is per period, the unit `significance` deflates in.
+    """
+    r = np.asarray(returns, dtype=float)
+    if len(r) < 24 or not np.isfinite(r).all() or r.std() == 0:
+        raise ValueError(f"{script} [{params}]: {len(r)} returns, not a recordable trial")
+    rows = (pd.read_csv(path, dtype=str) if path.exists()
+            else pd.DataFrame(columns=["script", "params", "sharpe", "n"]))
+    rows = rows[(rows["script"] != script) | (rows["params"] != params)].reset_index(drop=True)
+    rows.loc[len(rows)] = [script, params, f"{r.mean() / r.std(ddof=1):.6f}", str(len(r))]
+    tmp = path.with_suffix(".tmp")
+    rows.to_csv(tmp, index=False)
+    tmp.replace(path)
+
+
+def trial_stats(path: Path = TRIALS) -> tuple[int, float]:
+    """(trials tried, std of their per-period Sharpes) for `significance`.
+
+    Rows with an empty Sharpe (never saved, or measured with a known lookahead)
+    count as trials but cannot enter the dispersion.
+    """
+    rows = pd.read_csv(path)
+    if rows.duplicated(["script", "params"]).any():
+        raise ValueError(f"{path.name} has duplicate (script, params) rows")
+    return len(rows), float(rows["sharpe"].std(ddof=1))

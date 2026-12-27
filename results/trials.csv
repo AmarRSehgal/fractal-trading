@@ -1,0 +1,17 @@
+script,params,sharpe,n
+03,universe=sp100 lookback=500 q=5,0.107044,216
+04,momentum_12_1 d=0.4,0.039440,247
+04,fracdiff_z d=0.4,-0.021641,178
+04,combined d=0.4,-0.026035,178
+05,lookback=500 q=5,-0.020408,156
+07,gbm d=0.4 embargo_days=22,0.035495,177
+08,lookback=500 q=5,-0.132563,186
+09,residualized lookback=500,-0.032044,186
+07,gbm d=0.4 embargo_days=0,,
+10,gate full-sample median,,
+10,gate expanding median,0.103923,235
+15,highH_q3,0.151433,216
+15,highH_q10,0.102927,216
+15,lowH_q3,-0.154230,216
+15,lowH_q5,-0.112110,216
+15,lowH_q10,-0.084046,216

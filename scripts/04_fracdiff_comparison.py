@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import numpy as np
 import pandas as pd
 
-from fractal_trading.backtest import cross_sectional_sort_backtest
+from fractal_trading.backtest import cross_sectional_sort_backtest, record_trial
 from fractal_trading.data import load_prices
 from fractal_trading.fracdiff import frac_diff_ffd
 from fractal_trading.universe import sp100_tickers
@@ -112,6 +112,7 @@ def main():
     ).T
     summary.to_csv(RESULTS / "fracdiff_vs_momentum_stats.csv")
     for name, r in results.items():
+        record_trial("04", f"{name} d={args.d}", r.portfolio_returns)
         r.portfolio_returns.to_csv(RESULTS / f"fracdiff_compare_{name}_returns.csv", header=["return"])
 
     # Equity curves

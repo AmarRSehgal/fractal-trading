@@ -25,7 +25,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import numpy as np
 import pandas as pd
 
-from fractal_trading.backtest import cross_sectional_sort_backtest, rolling_factor
+from fractal_trading.backtest import (cross_sectional_sort_backtest, record_trial,
+                                      rolling_factor)
 from fractal_trading.data import load_prices
 from fractal_trading.hurst import dfa, modified_rs
 from fractal_trading.universe import etf_universe
@@ -150,6 +151,7 @@ def main():
             print(f"  {cls:<28s} {100*c/total_short:.1f}%")
 
     # Save outputs
+    record_trial("08", f"lookback={args.lookback} q={args.n_quantiles}", result.portfolio_returns)
     result.portfolio_returns.to_csv(RESULTS / "hurst_ls_returns_etf.csv", header=["return"])
     stats_gross = result.stats(cost_bps_per_side=0.0)
     stats_net = result.stats(cost_bps_per_side=args.cost_bps)

@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 from fractal_trading.backtest import (cross_sectional_sort_backtest, max_drawdown_ci,
-                                      sharpe_ci, walk_forward)
+                                      record_trial, sharpe_ci, walk_forward)
 from fractal_trading.data import load_prices
 
 RESULTS = Path(__file__).resolve().parents[1] / "results"
@@ -49,6 +49,11 @@ committed = pd.read_csv(RESULTS / "hurst_ls_returns_sp100.csv", index_col=0,
 corr = runs["highH_q5"].portfolio_returns.corr(committed)
 if not corr > 0.99:
     sys.exit(f"highH_q5 correlates {corr:.3f} with the committed series; refusing to report")
+
+# highH_q5 is script 03's trial, already in the ledger.
+for name, run in runs.items():
+    if name != "highH_q5":
+        record_trial("15", name, run.portfolio_returns)
 
 
 def summarize(r: pd.Series) -> dict:

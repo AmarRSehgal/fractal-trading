@@ -2,8 +2,9 @@
 
 Answers the README caveat "multiple testing is not corrected for". Reads
 results/*returns*.csv (monthly, GROSS of costs, so every number here is an
-upper bound on the net one) and treats the set as the trials: n_trials is
-the number of series and the dispersion is the std of their Sharpes.
+upper bound on the net one). The trial count and the dispersion of trial
+Sharpes come from the ledger results/trials.csv, which also holds variants
+that never wrote a series.
 
 Usage:
     python3 scripts/14_multiple_testing.py
@@ -13,10 +14,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import numpy as np
 import pandas as pd
 
-from fractal_trading.backtest import significance
+from fractal_trading.backtest import significance, trial_stats
 
 RESULTS = Path(__file__).resolve().parents[1] / "results"
 
@@ -29,9 +29,9 @@ for p in sorted(RESULTS.glob("*returns*.csv")):
     # duplicate is not a second trial.
     if not any(r.equals(seen) for seen in series.values()):
         series[p.stem.replace("_returns", "")] = r
-trial_std = float(np.std([r.mean() / r.std() for r in series.values()], ddof=1))
-table = pd.DataFrame({name: significance(r, len(series), trial_std)
+n_trials, trial_std = trial_stats()
+table = pd.DataFrame({name: significance(r, n_trials, trial_std)
                       for name, r in series.items()}).T
 table.to_csv(RESULTS / "multiple_testing.csv", float_format="%.4f")
-print(f"{len(series)} trials, monthly-Sharpe std across them {trial_std:.4f}")
+print(f"{len(series)} series, {n_trials} trials, monthly-Sharpe std across them {trial_std:.4f}")
 print(table.to_string(float_format=lambda x: f"{x:.3f}"))

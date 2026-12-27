@@ -241,11 +241,12 @@ plan.
    script 12 at that n. Needs more than yfinance's 730 days of 1h bars. Done
    when: test-retest rank correlation across disjoint windows is reported and
    is either above ~0.3 or the idea is dropped.
-3. **Count the trials honestly.** Script 14 deflates for eight committed
-   series; lookback and quantile variants that never wrote a series are not
-   counted, and neither are script 15's six. How: have each backtest script
-   append (script, params, Sharpe) to a `results/trials.csv` and feed its
-   length and dispersion to `significance()`.
+3. **Ledger row for the VIX gate.** Script 10 does not call
+   `record_trial`; the gate's two rows in `results/trials.csv`
+   were entered by hand from `RESULTS.md` (causal gate: annual Sharpe 0.36,
+   n = 235). How: `record_trial("10", ...)` on `gate_causal` in script 10,
+   with the Sharpe unit made explicit (21-day periods, not months). Done
+   when: a script 10 rerun reproduces its row.
 4. **Net-of-cost series.** The committed `*returns*.csv` are gross, so script
    14 is an upper bound. How: also save `net_returns(10)` from scripts 03-09.
 5. **Pin the universe.** `universe.py` scrapes constituents live; commit a
@@ -283,14 +284,29 @@ plan.
   *reported* as a fraction of the gross book, so it is not the cost base -
   don't reintroduce it as one.
 - **Multiple testing, measured** (`scripts/14_multiple_testing.py`, which
-  needs no network: it reads the committed monthly L/S series). Eight
-  distinct series, GROSS of costs, so these are upper bounds. The best,
-  the S&P 100 Hurst sort, has t = 1.57 and a 0.95 probability of a positive
-  true Sharpe taken alone; deflated for eight tries (Bailey & Lopez de
-  Prado; expected best-of-eight Sharpe under zero skill is 0.35 against its
-  0.37) that falls to 0.53. Every other series is below 0.2. Nothing
-  survives, before costs. Eight understates the real count: variants that
-  never wrote a return series (lookbacks, quantile counts) are not in it.
+  needs no network: it reads the committed monthly L/S series, GROSS of
+  costs, so these are upper bounds). The trial count comes from the ledger
+  `results/trials.csv`: each backtest script upserts (script, params,
+  monthly Sharpe, n) keyed on script and params, so a rerun does not
+  double-count. It holds 16 trials: the eight committed series, script 15's
+  five other quantile/side variants, and three runs that never wrote a
+  series (the leaky GBM, the leaky and the causal VIX gate). Rows with an
+  empty Sharpe (never saved, or measured with a lookahead) count toward the
+  16 but not toward the dispersion, which is the std of the 14 recorded
+  monthly Sharpes, 0.097. The best series, the S&P 100 Hurst sort (n = 216
+  months), has t = 1.57 and a 0.95 probability of a positive true Sharpe
+  taken alone. Deflated (Bailey & Lopez de Prado):
+
+  | Trials | Expected best Sharpe under zero skill | Its Sharpe | Deflated probability |
+  |---|---|---|---|
+  | 8 (committed series only, the old count) | 0.35 | 0.37 | 0.53 |
+  | 16 (ledger) | 0.60 | 0.37 | 0.16 |
+
+  Every other series is below 0.04. Nothing survives, before costs. The
+  dispersion doubled because script 15's long-low-H variants mirror the
+  long-high-H ones. No lookback other than 500 days and no quantile count
+  other than 3/5/10 is recorded as run in `RESULTS.md`, the notes or git
+  history; any that were run and left no trace are still uncounted.
 - **Monthly L/S returns are non-overlapping**, so the i.i.d. bootstrap in
   `BacktestResult.bootstrap_sharpe_ci` is admissible for them. It is NOT
   admissible in general; use `sharpe_ci(..., expected_block=k)` for daily or

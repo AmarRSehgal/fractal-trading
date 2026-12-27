@@ -39,7 +39,7 @@ except ImportError:
     from sklearn.ensemble import GradientBoostingRegressor
     USE_LGB = False
 
-from fractal_trading.backtest import cross_sectional_sort_backtest
+from fractal_trading.backtest import cross_sectional_sort_backtest, record_trial
 from fractal_trading.data import load_prices
 from fractal_trading.fracdiff import frac_diff_ffd
 from fractal_trading.universe import sp100_tickers
@@ -217,6 +217,8 @@ def main():
 
     # Save
     preds.to_csv(RESULTS / "gbm_walkforward_predictions.csv", index=False)
+    # The momentum baseline is script 04's trial, not a second one.
+    record_trial("07", f"gbm d={args.d} embargo_days={args.embargo_days}", r_gbm.portfolio_returns)
     r_gbm.portfolio_returns.to_csv(RESULTS / "gbm_ls_returns.csv", header=["return"])
     r_mom.portfolio_returns.to_csv(RESULTS / "mom_baseline_returns.csv", header=["return"])
 

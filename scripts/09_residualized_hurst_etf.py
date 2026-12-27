@@ -28,7 +28,8 @@ import numpy as np
 import pandas as pd
 from statsmodels.formula.api import ols
 
-from fractal_trading.backtest import cross_sectional_sort_backtest, rolling_factor
+from fractal_trading.backtest import (cross_sectional_sort_backtest, record_trial,
+                                      rolling_factor)
 from fractal_trading.data import load_prices
 from fractal_trading.hurst import dfa
 from fractal_trading.universe import etf_universe
@@ -185,7 +186,8 @@ def main():
         cost_bps_per_side=args.cost_bps,
     ))
 
-    # Save
+    # Save. The plain sort above is script 08's trial, not a second one.
+    record_trial("09", f"residualized lookback={args.lookback}", result_resid.portfolio_returns)
     result_resid.portfolio_returns.to_csv(
         RESULTS / "residualized_hurst_etf_returns.csv", header=["return"]
     )

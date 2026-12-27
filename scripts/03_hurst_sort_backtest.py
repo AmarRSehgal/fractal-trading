@@ -23,7 +23,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import pandas as pd
 
-from fractal_trading.backtest import cross_sectional_sort_backtest, rolling_factor
+from fractal_trading.backtest import (cross_sectional_sort_backtest, record_trial,
+                                      rolling_factor)
 from fractal_trading.data import load_prices
 from fractal_trading.hurst import dfa
 from fractal_trading.universe import dow30_tickers, sp100_tickers
@@ -68,6 +69,8 @@ def main():
     stats = result.stats(cost_bps_per_side=args.cost_bps)
 
     # Save outputs
+    record_trial("03", f"universe={args.universe} lookback={args.lookback} q={args.n_quantiles}",
+                 result.portfolio_returns)
     result.portfolio_returns.to_csv(RESULTS / f"hurst_ls_returns_{args.universe}.csv", header=["return"])
     pd.Series(stats).to_csv(RESULTS / f"hurst_ls_stats_{args.universe}.csv", header=["value"])
 
