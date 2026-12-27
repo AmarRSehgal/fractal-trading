@@ -14,8 +14,7 @@ common Fourier misuse - running FFT on raw price to find cycles.
 ## What's here
 
 - [`IDEAS.md`](IDEAS.md) - concrete analysis and strategy ideas with formulas,
-  pseudocode, and evaluation plans. Now contains first-pass empirical
-  findings inline.
+  pseudocode, evaluation plans and first-pass findings.
 - [`RESEARCH_NOTES.md`](RESEARCH_NOTES.md) - per-paper notes with honest
   access status.
 - [`RESULTS.md`](RESULTS.md) - raw numeric results from each experiment, in
@@ -33,8 +32,8 @@ common Fourier misuse - running FFT on raw price to find cycles.
     variant selection, max-drawdown CI, equal-weight buy-and-hold on every
     report
 - `scripts/` - runnable entry points (15 scripts, numbered)
-- `tests/` - synthetic-series validation + leakage and cost guards
-  (33 tests, all passing)
+- `tests/` - synthetic-series validation, leakage, cost, ledger and
+  walk-forward guards (37 tests)
 - `results/` - CSVs and PNGs from runs
 
 ## Quick start
@@ -48,7 +47,7 @@ env -u PYTHONPATH /opt/local/bin/python3.13 -m pip install --user \
     yfinance numpy pandas scipy statsmodels matplotlib lightgbm pyarrow
 
 # run the test suite (includes embargo / lookahead guards)
-env -u PYTHONPATH PYTHONPATH=src /opt/local/bin/python3.13 -m pytest tests/ -q
+env PYTHONPATH=src /opt/local/bin/python3.13 -m pytest tests/ -q
 
 # validate estimators on synthetic data
 python3 scripts/01_validate_estimators.py
@@ -67,6 +66,12 @@ python3 scripts/12_estimator_power.py --end 2026-08-31
 
 # the baseline replication (Bariviera 2017, BTC time-varying Hurst)
 python3 scripts/13_bariviera_btc.py --end 2026-08-31
+
+# deflated Sharpe over the committed series and the trial ledger (no network)
+python3 scripts/14_multiple_testing.py
+
+# walk-forward cost table (finding 10); --end defaults to 2026-08-31
+python3 scripts/15_walkforward.py
 ```
 
 **Reproducibility.** Every script that touches market data takes `--end`;
@@ -96,9 +101,8 @@ rate-limited; the cost-model correction is the only thing that moved it.
 
 ## Findings (audited 2026-09-01; data through 2026-08-28)
 
-All net-of-cost Sharpes use 10bps per side with a 95% bootstrap CI, and all
-of them reflect the **corrected** cost model - an earlier version
-undercharged transaction costs by exactly 2x (see RESULTS.md §I).
+All net-of-cost Sharpes use 10bps per side on notional traded, with a 95%
+bootstrap CI (cost-model correction: RESULTS.md §I, finding 9).
 
 | Experiment                             | Stat       | 95% CI         | Verdict |
 |----------------------------------------|-----------:|----------------|---------|
@@ -114,9 +118,6 @@ undercharged transaction costs by exactly 2x (see RESULTS.md §I).
 | **Bariviera (2017) BTC replication**   | roll-H std 0.033 | noise floor 0.062 | **Null / era infeasible** |
 | Baseline: 12-1 momentum                | Sh  0.07   | [-0.35, 0.52]  | Null    |
 | Walk-forward Hurst sort, S&P 100 (n=156 OOS months) | Sh -0.60 | [-1.04, -0.05] | Negative; buy-and-hold 0.90 |
-
-The S&P 600 row is pinned at `--end 2026-04-20` (the cached 603-ticker
-sample); every other row runs through 2026-08-28.
 
 Key findings:
 1. **Narrow H dispersion in US equities.** S&P 100 full-sample mean
@@ -160,12 +161,11 @@ Key findings:
    traded. Fixing it moved the GBM from +0.02 to -0.07 and the FFD factor
    from ~0.01 to -0.31. High-turnover strategies were the most flattered.
 
-10. **Walk-forward, out-of-sample in the parameter choice too**
-   (`scripts/15_walkforward.py`, 2026-12-25). Six variants (long high-H or
-   low-H, 3/5/10 quantiles); each test year trades the variant with the best
-   net Sharpe over the previous 60 months. 156 out-of-sample months,
-   2012-09 to 2026-08, cost per side = half-spread 2 + fee 1 + slippage (bps),
-   block-bootstrap 95% CIs:
+10. **Walk-forward selection finds no edge** (`scripts/15_walkforward.py`).
+   Six variants (long high-H or low-H; 3/5/10 quantiles); each test year
+   trades the variant with the best net Sharpe over the previous 60 months.
+   156 out-of-sample months, 2012-09 to 2026-08; cost per side = half-spread
+   2 + fee 1 + slippage (bps); block-bootstrap 95% CIs:
 
    | Cost/side | OOS Sharpe | 95% CI | t | Max drawdown | 95% CI | Best variant in hindsight |
    |---:|---:|---|---:|---:|---|---:|
@@ -176,46 +176,35 @@ Key findings:
    | 40 bps | -0.49 | [-1.11, 0.09]  | -1.75 | -59% | [-83%, -30%] | -0.29 |
    | Equal-weight buy-and-hold, same months | 0.90 | [0.40, 1.50] | 3.25 | -23% | [-39%, -11%] | |
 
-   Embargoed pick (`walk_forward(..., embargo=24)`): the last 24 training
-   months are dropped, so the pick uses months t-60..t-25 and shares no
-   500-day factor input with the test year. Same 156 months:
+   Embargoed pick (`embargo=24`): the pick uses months t-60..t-25, so it
+   shares no 500-day factor input with the test year. Same 156 months:
 
-   | Cost/side | OOS Sharpe, k=0 | OOS Sharpe, k=24 | 95% CI, k=24 | t, k=24 | Max drawdown, k=24 |
-   |---:|---:|---:|---|---:|---:|
-   | 3 bps  | -0.51 | 0.31  | [-0.24, 0.83] | 1.12  | -25% |
-   | 5 bps  | -0.54 | 0.29  | [-0.26, 0.80] | 1.02  | -25% |
-   | 10 bps | -0.60 | 0.22  | [-0.33, 0.73] | 0.79  | -25% |
-   | 20 bps | -0.30 | -0.07 | [-0.64, 0.50] | -0.26 | -34% |
-   | 40 bps | -0.49 | -0.31 | [-0.88, 0.25] | -1.12 | -46% |
+   | Cost/side | OOS Sharpe | 95% CI | t | Max drawdown |
+   |---:|---:|---|---:|---:|
+   | 3 bps  | 0.31  | [-0.24, 0.83] | 1.12  | -25% |
+   | 5 bps  | 0.29  | [-0.26, 0.80] | 1.02  | -25% |
+   | 10 bps | 0.22  | [-0.33, 0.73] | 0.79  | -25% |
+   | 20 bps | -0.07 | [-0.64, 0.50] | -0.26 | -34% |
+   | 40 bps | -0.31 | [-0.88, 0.25] | -1.12 | -46% |
 
-   Still no edge: every k=24 interval contains zero and the best t is 1.12
-   against buy-and-hold's 3.25. The sign flip at low cost says the k=0
-   losses came from chasing the most recent two years, not that the
-   embargoed pick has skill; k=24 also shortens the fit to 36 months, so
-   the two effects are not separated here (Future work 8).
+   Unembargoed, the one interval that excludes zero is negative and is one
+   of five correlated rows, not a signal to trade the other way; the row is
+   not monotone in cost because the picks change with it. Embargoed, every
+   interval contains zero and the best t is 1.12 against buy-and-hold's
+   3.25. No variant beats zero even picked in hindsight once costs reach
+   20 bps. The embargo also shortens the fit to 36 months, so purging and
+   window length are not separated (Future work 8). The universe is
+   survivors-only.
 
-   No edge at any cost, and no variant beats zero even picked in hindsight
-   once costs reach 20 bps. Trailing Sharpe on a noise factor picks last
-   window's lucky variant, which then reverts; the row is not monotone in
-   cost because the picks change with it. The one interval that excludes
-   zero is negative, is one of five correlated rows, and is not a signal to
-   trade the other way. The universe is still survivors-only.
-
-**Interpretation.** Nine directional + execution tests plus the baseline
-replication -- ten in total. **Zero** reject zero at 95%; the two that
-once looked marginal were both leakage, and every net number was
-additionally flattered by a 2x cost discount. The durable output is the
-**infrastructure** (bootstrap CIs i.i.d. *and* block, a cost model that
-charges notional traded, embargoed
-walk-forward, composition + residualization audits, and an estimator
-noise-floor calibration) and five methodological lessons: audit the
-embargo, audit *every* threshold for full-sample contamination, audit
-composition, residualize before claiming edge, and **measure the
-estimator's noise floor before believing any dispersion you sort on**.
-
-The last one subsumes the rest. The 500-day DFA noise floor is 0.062 while
-the true cross-sectional H dispersion is ~0.027, so no Hurst sort at this
-window could ever have resolved the effect. That was computable on day one.
+**Interpretation.** Ten tests (nine directional or execution, plus the
+baseline replication) and none shows a positive edge at 95%; the two that
+once looked marginal were leakage. What remains is the infrastructure
+(i.i.d. and block bootstrap CIs, notional-traded costs, embargoed
+walk-forward, composition and residualization audits, a trial ledger) and
+one lesson that subsumes the others: measure the estimator's noise floor
+before sorting on its output. The 500-day DFA noise floor is 0.062 against a
+true cross-sectional H dispersion of ~0.027, so no Hurst sort at this window
+could have resolved the effect.
 
 See `RESULTS.md` for full numbers and `IDEAS.md` for what's still worth doing.
 
@@ -259,28 +248,28 @@ plan.
    script 12 at that n. Needs more than yfinance's 730 days of 1h bars. Done
    when: test-retest rank correlation across disjoint windows is reported and
    is either above ~0.3 or the idea is dropped.
-3. **Ledger rows still entered by hand or missing.** Script 10 does not
-   call `record_trial`; the VIX gate's two rows in `results/trials.csv` were
-   entered from `RESULTS.md` (causal gate: annual Sharpe 0.36, n = 235
-   21-day periods). Script 15's two stitched walk-forward series (k=0,
-   k=24) are selections among recorded variants and are not rows, which
-   understates the count if they are read as strategies. How:
-   `record_trial("10", ...)` on `gate_causal`; `record_trial("15",
-   f"walk_forward train=.. embargo=..", oos)` at the headline cost; rerun
-   script 14 and restate the deflated table. Done when: no ledger row is
-   hand-entered and the README table matches the rerun.
-4. **Net-of-cost series.** The committed `*returns*.csv` are gross, so script
-   14 is an upper bound. How: also save `net_returns(10)` from scripts 03-09.
-5. **Pin the universe.** `universe.py` scrapes constituents live; commit a
-   dated snapshot so a clean checkout reproduces the cache key.
-6. **Walk-forward the other sorts.** Script 15 covers only the S&P 100 Hurst
-   sort, because `hurst_factor_sp100_rolling.csv` is the one committed factor
-   panel. Not done 2026-12-26: `.data_cache/` holds only the S&P 100 daily
-   panel, pinned to 2026-08-31, so scripts 04, 05 and 08 each need a fresh yfinance
-   download plus a rolling factor; their runtime was not measured. How:
-   have scripts 04, 05 and 08 save their factor panels to `results/`, then
-   take the panel name as a script 15 argument. Done when: the walk-forward
-   table has a row per sort.
+3. **Ledger rows entered by hand or missing.** Why: the deflated Sharpe
+   depends on the trial count. The VIX gate's two rows in
+   `results/trials.csv` were typed from `RESULTS.md` (causal gate: annual
+   Sharpe 0.36, n = 235 21-day periods), and script 15's two stitched series
+   (k=0, k=24) are not rows. How: `record_trial("10", ...)` on `gate_causal`
+   in script 10; `record_trial("15", f"walk_forward train=.. embargo=..",
+   oos)` at the headline cost; rerun script 14. Done when: no row is
+   hand-entered and the deflated table matches the rerun.
+4. **Net-of-cost series.** Why: the committed `*returns*.csv` are gross, so
+   script 14 is an upper bound. How: scripts 03-09 also save
+   `net_returns(10)`; script 14 reads both. Done when: the deflated table
+   has a net column.
+5. **Pin the universe.** Why: `universe.py` scrapes constituents live, so a
+   clean checkout can get a different universe and cache key. How: commit a
+   dated ticker snapshot under `results/` and read it by default. Done when:
+   a test loads the universe with the network patched out.
+6. **Walk-forward the other sorts.** Why: script 15 covers only the S&P 100
+   Hurst sort, the one committed factor panel. How: scripts 04, 05 and 08
+   save their factor panels to `results/` (each needs a fresh yfinance
+   download; `.data_cache/` holds only the S&P 100 daily panel); script 15
+   takes the panel name as an argument. Done when: the walk-forward table
+   has a row per sort.
 7. **Measured spread instead of a parameter.** Script 15 charges a flat
    half-spread of 2 bps. How: per-name quoted spread from tick data (Massive
    row above; owner decision) into `net_returns` as a per-rebalance,
@@ -293,8 +282,25 @@ plan.
    months), and k in {6, 12}. Each run is one more trial for
    `results/trials.csv`. Done when: the table has train-length-matched rows
    on a common OOS span.
-9. Never built from `IDEAS.md`: S3 (Lo-filtered trend universe), S5 (sector
-   Hurst rotation), S6 (Carr-Madan pricer).
+9. **Unbuilt ideas** (owner decision: reopen the project or strike them).
+   S3 (Lo-filtered trend universe), S5 (sector Hurst rotation), S6
+   (Carr-Madan pricer) in `IDEAS.md`. How: each as a numbered script through
+   `cross_sectional_sort_backtest`, `record_trial` and script 15. Done when:
+   each has a findings-table row or is removed from `IDEAS.md`.
+10. **`rolling_factor` fails open.** Why: `except Exception` in
+   `backtest.rolling_factor` turns any estimator error into NaN, so a broken
+   estimator thins the panel instead of stopping the run. How: catch only
+   what `hurst.dfa` raises on a degenerate window, let the rest propagate;
+   regenerate `hurst_factor_sp100_rolling.csv` with script 03 and diff it
+   against the committed panel. Done when: a test with a raising `factor_fn`
+   fails loudly and the committed panel is unchanged.
+11. **One Ljung-Box p-value, two numbers.** Why: the serial-correlation
+   caveat for `hurst_ls_returns_sp100` says p = 0.006 here and 0.004 in
+   `RESULTS.md` and the `backtest.py` comment; neither records the lag.
+   Recomputed 2026-12-27 on the committed series (n = 216): p = 0.011,
+   0.007, 0.002, 0.004, 0.048 at lags 1, 3, 5, 6, 12. How: print
+   `acorr_ljungbox` at a fixed lag from script 14. Done when: one number
+   with its lag appears in all three places.
 
 ## Caveats
 
@@ -311,30 +317,25 @@ plan.
   dollar-neutral book; that was the bug through Round 4. `turnover` is still
   *reported* as a fraction of the gross book, so it is not the cost base -
   don't reintroduce it as one.
-- **Multiple testing, measured** (`scripts/14_multiple_testing.py`, which
-  needs no network: it reads the committed monthly L/S series, GROSS of
-  costs, so these are upper bounds). The trial count comes from the ledger
-  `results/trials.csv`: each backtest script upserts (script, params,
-  monthly Sharpe, n) keyed on script and params, so a rerun does not
-  double-count. It holds 16 trials: the eight committed series, script 15's
-  five other quantile/side variants, and three runs that never wrote a
-  series (the leaky GBM, the leaky and the causal VIX gate). Rows with an
-  empty Sharpe (never saved, or measured with a lookahead) count toward the
-  16 but not toward the dispersion, which is the std of the 14 recorded
-  monthly Sharpes, 0.097. The best series, the S&P 100 Hurst sort (n = 216
-  months), has t = 1.57 and a 0.95 probability of a positive true Sharpe
-  taken alone. Deflated (Bailey & Lopez de Prado):
+- **Multiple testing** (`scripts/14_multiple_testing.py`; reads the
+  committed monthly L/S series, gross of costs, so these are upper bounds).
+  Trials are counted from the ledger `results/trials.csv`, which the
+  backtest scripts upsert on (script, params). It holds 16: the eight
+  committed series, script 15's five other variants, and three runs that
+  wrote no series (the leaky GBM, the leaky and the causal VIX gate). Rows
+  with an empty Sharpe count as trials but not toward the dispersion, the
+  std of the 14 recorded monthly Sharpes, 0.097. The best series, the
+  S&P 100 Hurst sort (n = 216 months), has t = 1.57 and an undeflated 0.95
+  probability of a positive true Sharpe. Deflated (Bailey & Lopez de Prado):
 
   | Trials | Expected best Sharpe under zero skill | Its Sharpe | Deflated probability |
   |---|---|---|---|
-  | 8 (committed series only, the old count) | 0.35 | 0.37 | 0.53 |
+  | 8 (committed series only) | 0.35 | 0.37 | 0.53 |
   | 16 (ledger) | 0.60 | 0.37 | 0.16 |
 
-  Every other series is below 0.04. Nothing survives, before costs. The
-  dispersion doubled because script 15's long-low-H variants mirror the
-  long-high-H ones. No lookback other than 500 days and no quantile count
-  other than 3/5/10 is recorded as run in `RESULTS.md`, the notes or git
-  history; any that were run and left no trace are still uncounted.
+  Every other series is below 0.04. Nothing survives, before costs. Runs
+  with another lookback or quantile count that left no trace in
+  `RESULTS.md` or git history are uncounted.
 - **Monthly L/S returns are non-overlapping**, so the i.i.d. bootstrap in
   `BacktestResult.bootstrap_sharpe_ci` is admissible for them. It is NOT
   admissible in general; use `sharpe_ci(..., expected_block=k)` for daily or
