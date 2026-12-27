@@ -291,7 +291,7 @@ plan.
    `backtest.rolling_factor` turns any estimator error into NaN, so a broken
    estimator thins the panel instead of stopping the run. How: catch only
    what `hurst.dfa` raises on a degenerate window, let the rest propagate;
-   regenerate `hurst_factor_sp100_rolling.csv` with script 03 and diff it
+   regenerate `hurst_factor_sp100_rolling.csv` with script 12 and diff it
    against the committed panel. Done when: a test with a raising `factor_fn`
    fails loudly and the committed panel is unchanged.
 11. **One Ljung-Box p-value, two numbers.** Why: the serial-correlation
